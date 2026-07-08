@@ -14,7 +14,12 @@ const {
 } = require("@whiskeysockets/baileys");
 
 const PORT = Number(process.env.PORT || 8787);
-const SECRET = process.env.MAWSEM_WHATSAPP_QR_SERVICE_SECRET || "";
+const SECRET =
+  process.env.MAWSEM_WHATSAPP_QR_SERVICE_SECRET ||
+  process.env.QR_SERVICE_SECRET ||
+  process.env.QR_SECRET ||
+  process.env.SERVICE_SECRET ||
+  "";
 const SESSION_DIR = path.resolve(process.env.MAWSEM_WHATSAPP_SESSION_DIR || "./sessions");
 const logger = pino({ level: process.env.LOG_LEVEL || "info" });
 const app = express();
@@ -88,6 +93,17 @@ function verifySignature(req, res, next) {
   const ts = String(req.header("X-Mawsem-Timestamp") || "");
   const shop = String(req.header("X-Mawsem-Shop") || "");
   const sig = String(req.header("X-Mawsem-Signature") || "");
+  const directSecret = String(req.header("x-qr-secret") || "");
+  if (directSecret) {
+    const directBuf = Buffer.from(directSecret);
+    const expectedSecretBuf = Buffer.from(SECRET);
+    if (directBuf.length === expectedSecretBuf.length && crypto.timingSafeEqual(directBuf, expectedSecretBuf)) {
+      if (!req.body.shop_id || req.body.shop_id !== shop) {
+        return res.status(401).json({ ok: false, error: "shop-signature-mismatch" });
+      }
+      return next();
+    }
+  }
   const now = Date.now();
   if (!ts || Math.abs(now - Number(ts)) > 5 * 60 * 1000) {
     return res.status(401).json({ ok: false, error: "signature-expired" });
@@ -193,7 +209,7 @@ async function startSocket(shopId) {
 }
 
 app.get("/health", (req, res) => {
-  res.json({ ok: true, service: "mawsem-whatsapp-qr-service" });
+  res.json({ ok: true, service: "mawsem-whatsapp-qr-service", has_secret: Boolean(SECRET) });
 });
 
 app.post("/sessions/start", verifySignature, async (req, res) => {
