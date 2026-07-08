@@ -52,6 +52,17 @@ function publicSession(session) {
   };
 }
 
+async function resetSession(shopId) {
+  const key = safeShopId(shopId);
+  const session = sessions.get(key);
+  if (session?.socket) {
+    try { await session.socket.logout(); } catch {}
+    try { session.socket.end(); } catch {}
+  }
+  sessions.delete(key);
+  await fs.rm(sessionPath(shopId), { recursive: true, force: true }).catch(() => {});
+}
+
 async function saveMeta(shopId, patch = {}) {
   const dir = sessionPath(shopId);
   await fs.mkdir(dir, { recursive: true });
@@ -215,6 +226,9 @@ app.get("/health", (req, res) => {
 app.post("/sessions/start", verifySignature, async (req, res) => {
   try {
     const shopId = req.body.shop_id;
+    if (req.body.action === "reconnect" || req.body.force === true) {
+      await resetSession(shopId);
+    }
     const session = await startSocket(shopId);
     const payload = await waitForQrOrConnected(session);
     res.json({ ok: true, ...payload });
